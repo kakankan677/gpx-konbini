@@ -13,7 +13,9 @@
   input[type=file], select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 6px; font: inherit; }
   label.check { font-weight: 400; display: flex; gap: 8px; align-items: center; min-height: 44px; }
   button { width: 100%; min-height: 48px; margin-top: 12px; border: 2px solid var(--accent); border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
-  button.sub { background: transparent; color: inherit; }
+  details { margin-top: 12px; }
+  summary { min-height: 44px; line-height: 44px; font-weight: 600; }
+  ol { margin: 0; padding-left: 1.5em; }
   button:disabled { opacity: .4; }
   #status { margin-top: 24px; font-weight: 600; }
   #warning { color: #c2410c; }
@@ -47,8 +49,16 @@
 
 <p id="status" role="status">GPX を選んでください。</p>
 <p id="warning"></p>
-<button id="share" disabled hidden>共有する（iGPSPORT アプリなどへ）</button>
 <button id="save" disabled>コンビニ入りの GPX を保存</button>
+<details open>
+  <summary>iGPSPORT アプリへの取り込み方</summary>
+  <ol>
+    <li>上のボタンを押して「ダウンロード」を選ぶ</li>
+    <li>iGPSPORT アプリで「マイページ」→「マイルート」→「＋」を開く</li>
+    <li>「ファイル」の「ダウンロード」から、保存した GPX を選ぶ</li>
+    <li>BiNavi に送り、ナビを始めてから記録を開始すると、コンビニが表示される</li>
+  </ol>
+</details>
 <table id="list" hidden><thead><tr><th>地点</th><th>BiNavi での名前</th><th>店</th></tr></thead><tbody></tbody></table>
 <p><small><span id="source"></span> <a href="https://www.openstreetmap.org/copyright">地図データのライセンス</a></small></p>
 
@@ -58,7 +68,6 @@
   var $ = function (id) { return document.getElementById(id); };
   var source = null, result = null;
 
-  function setReady(ready) { $("save").disabled = $("share").disabled = !ready; }
   function makeFile() {
     var name = source.name.replace(/\.gpx$/i, "") + "_コンビニ" + $("distance").value + "m.gpx";
     return new File([Konbini.insertWaypoints(source.text, result.shops)], name, { type: "application/gpx+xml" });
@@ -66,7 +75,7 @@
 
   function update() {
     result = null;
-    setReady(false);
+    $("save").disabled = true;
     $("list").hidden = true;
     $("warning").textContent = "";
     if (!source) return;
@@ -92,7 +101,7 @@
       return tr;
     }));
     $("list").hidden = !result.shops.length;
-    setReady(result.shops.length > 0);
+    $("save").disabled = !result.shops.length;
   }
 
   $("file").addEventListener("change", function () {
@@ -110,17 +119,6 @@
     // iPhone は保存の確認が出ている間もこの URL を使うので、長めに残す
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 120000);
   });
-
-  // GPX を共有できるブラウザ（iPhone の Safari など）でだけ共有ボタンを出す
-  if (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.gpx", { type: "application/gpx+xml" })] })) {
-    $("share").hidden = false;
-    $("save").className = "sub";
-    $("share").addEventListener("click", function () {
-      navigator.share({ files: [makeFile()] }).catch(function (e) {
-        if (e.name !== "AbortError") $("warning").textContent = "共有できませんでした。下の保存ボタンを使ってください。（" + e.message + "）";
-      });
-    });
-  }
 
   if (window.STORES_META) {
     $("source").textContent = "店の位置: " + STORES_META.source + "、" + STORES_META.fetched + " 取得。閉店や移転が残っていることがあります。";
