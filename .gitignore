@@ -1,0 +1,6 @@
+# 位置情報や作業メモを含むので公開しない
+*.gpx
+tests-device/
+make_test_gpx.py
+tasks/
+.DS_Store

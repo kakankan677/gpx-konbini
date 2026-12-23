@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="GPXコンビニ">
+<title>GPX コンビニ</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #0a7d4b; }
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  label { display: block; margin-top: 20px; font-weight: 600; }
+  input[type=file], select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 6px; font: inherit; }
+  label.check { font-weight: 400; display: flex; gap: 8px; align-items: center; min-height: 44px; }
+  button { width: 100%; min-height: 48px; margin-top: 12px; border: 2px solid var(--accent); border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
+  button.sub { background: transparent; color: inherit; }
+  button:disabled { opacity: .4; }
+  #status { margin-top: 24px; font-weight: 600; }
+  #warning { color: #c2410c; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: .9rem; }
+  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<h1>GPX コンビニ</h1>
+<p>Strava のルートに、近くのコンビニをウェイポイントとして足します。ルートの線は変えません。<br>選んだ GPX はこの端末の中だけで処理し、どこにも送りません。</p>
+
+<label for="file">Strava の GPX</label>
+<!-- accept を付けると iPhone で .gpx が灰色になり選べないことがあるので、付けない -->
+<input id="file" type="file">
+
+<label for="distance">ルートからの距離</label>
+<select id="distance">
+  <option value="50">50m 以内</option><option value="100">100m 以内</option><option value="200">200m 以内</option>
+  <option value="300" selected>300m 以内</option><option value="400">400m 以内</option><option value="500">500m 以内</option>
+  <option value="1000">1km 以内</option>
+</select>
+
+<label for="every">件数</label>
+<select id="every">
+  <option value="0" selected>すべて</option><option value="1">1km ごとに 1 件</option><option value="2">2km ごとに 1 件</option>
+  <option value="5">5km ごとに 1 件</option><option value="10">10km ごとに 1 件</option><option value="20">20km ごとに 1 件</option>
+</select>
+
+<label class="check"><input id="major" type="checkbox" checked> 大手チェーンだけにする</label>
+
+<p id="status" role="status">GPX を選んでください。</p>
+<p id="warning"></p>
+<button id="share" disabled hidden>共有する（iGPSPORT アプリなどへ）</button>
+<button id="save" disabled>コンビニ入りの GPX を保存</button>
+<table id="list" hidden><thead><tr><th>地点</th><th>BiNavi での名前</th><th>店</th></tr></thead><tbody></tbody></table>
+<p><small><span id="source"></span> <a href="https://www.openstreetmap.org/copyright">地図データのライセンス</a></small></p>
+
+<script src="data/stores.js"></script>
+<script src="core.js"></script>
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var source = null, result = null;
+
+  function setReady(ready) { $("save").disabled = $("share").disabled = !ready; }
+  function makeFile() {
+    var name = source.name.replace(/\.gpx$/i, "") + "_コンビニ" + $("distance").value + "m.gpx";
+    return new File([Konbini.insertWaypoints(source.text, result.shops)], name, { type: "application/gpx+xml" });
+  }
+
+  function update() {
+    result = null;
+    setReady(false);
+    $("list").hidden = true;
+    $("warning").textContent = "";
+    if (!source) return;
+    try {
+      var points = Konbini.parseTrack(source.text);
+      result = Konbini.findShops(points, STORES, {
+        distance: Number($("distance").value), everyKm: Number($("every").value), majorOnly: $("major").checked,
+      });
+      if (Konbini.outsideArea(points, STORES_META.area)) {
+        $("warning").textContent = "ルートの一部が店データの範囲（関東周辺）の外です。外の区間のコンビニは入りません。";
+      }
+    } catch (e) {
+      $("status").textContent = e.message;
+      return;
+    }
+    $("status").textContent = (result.lengthM / 1000).toFixed(1) + "km のルートに " + result.shops.length + " 件";
+    var body = $("list").tBodies[0];
+    body.replaceChildren.apply(body, result.shops.map(function (s) {
+      var tr = document.createElement("tr");
+      [(s.along / 1000).toFixed(1) + "km", s.label, s.fullName].forEach(function (t) {
+        tr.appendChild(document.createElement("td")).textContent = t;
+      });
+      return tr;
+    }));
+    $("list").hidden = !result.shops.length;
+    setReady(result.shops.length > 0);
+  }
+
+  $("file").addEventListener("change", function () {
+    var f = this.files[0];
+    if (!f) return;
+    f.text().then(function (text) { source = { name: f.name, text: text }; update(); });
+  });
+  ["distance", "every", "major"].forEach(function (id) { $(id).addEventListener("change", update); });
+
+  $("save").addEventListener("click", function () {
+    var file = makeFile(), a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    // iPhone は保存の確認が出ている間もこの URL を使うので、長めに残す
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 120000);
+  });
+
+  // GPX を共有できるブラウザ（iPhone の Safari など）でだけ共有ボタンを出す
+  if (navigator.canShare && navigator.canShare({ files: [new File(["x"], "x.gpx", { type: "application/gpx+xml" })] })) {
+    $("share").hidden = false;
+    $("save").className = "sub";
+    $("share").addEventListener("click", function () {
+      navigator.share({ files: [makeFile()] }).catch(function (e) {
+        if (e.name !== "AbortError") $("warning").textContent = "共有できませんでした。下の保存ボタンを使ってください。（" + e.message + "）";
+      });
+    });
+  }
+
+  if (window.STORES_META) {
+    $("source").textContent = "店の位置: " + STORES_META.source + "、" + STORES_META.fetched + " 取得。閉店や移転が残っていることがあります。";
+  } else {
+    $("status").textContent = "店データ（data/stores.js）がありません。fetch_stores.py を実行してください。";
+    $("file").disabled = true;
+  }
+</script>
+</body>
+</html>
